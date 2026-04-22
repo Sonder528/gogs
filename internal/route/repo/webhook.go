@@ -149,9 +149,10 @@ func validateAndCreateWebhook(c *context.Context, orCtx *orgRepoContext, w *data
 		c.Error(err, "update event")
 		return
 	} else if err := database.CreateWebhook(w); err != nil {
-		if database.IsErrWebhookURLAlreadyExist(err) {
+		var webhookErr database.ErrWebhookURLAlreadyExist
+		if errors.As(err, &webhookErr) {
 			c.FormErr("PayloadURL")
-			c.RenderWithErr(c.Tr("repo.settings.webhook.url_already_exists", err.(database.ErrWebhookURLAlreadyExist).URL()), http.StatusUnprocessableEntity, orCtx.TmplNew, nil)
+			c.RenderWithErr(c.Tr("repo.settings.webhook.url_already_exists", webhookErr.URL()), http.StatusUnprocessableEntity, orCtx.TmplNew, nil)
 			return
 		}
 		c.Error(err, "create webhook")
@@ -358,9 +359,10 @@ func validateAndUpdateWebhook(c *context.Context, orCtx *orgRepoContext, w *data
 		c.Error(err, "update event")
 		return
 	} else if err := database.UpdateWebhook(w); err != nil {
-		if database.IsErrWebhookURLAlreadyExist(err) {
+		var webhookErr database.ErrWebhookURLAlreadyExist
+		if errors.As(err, &webhookErr) {
 			c.FormErr("PayloadURL")
-			c.RenderWithErr(c.Tr("repo.settings.webhook.url_already_exists", err.(database.ErrWebhookURLAlreadyExist).URL()), http.StatusUnprocessableEntity, orCtx.TmplNew, nil)
+			c.RenderWithErr(c.Tr("repo.settings.webhook.url_already_exists", webhookErr.URL()), http.StatusUnprocessableEntity, orCtx.TmplNew, nil)
 			return
 		}
 		c.Error(err, "update webhook")
