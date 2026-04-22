@@ -98,8 +98,9 @@ func createHook(c *context.APIContext, form createHookRequest) {
 		c.Errorf(err, "update event")
 		return
 	} else if err := database.CreateWebhook(w); err != nil {
-		if database.IsErrWebhookURLAlreadyExist(err) {
-			c.ErrorStatus(http.StatusUnprocessableEntity, errors.Errorf("webhook URL already exists: %s", err.(database.ErrWebhookURLAlreadyExist).URL()))
+		var webhookErr database.ErrWebhookURLAlreadyExist
+		if errors.As(err, &webhookErr) {
+			c.ErrorStatus(http.StatusUnprocessableEntity, errors.Errorf("webhook URL already exists: %s", webhookErr.URL()))
 			return
 		}
 		c.Errorf(err, "create webhook")
@@ -177,8 +178,9 @@ func editHook(c *context.APIContext, form editHookRequest) {
 	}
 
 	if err := database.UpdateWebhook(w); err != nil {
-		if database.IsErrWebhookURLAlreadyExist(err) {
-			c.ErrorStatus(http.StatusUnprocessableEntity, errors.Errorf("webhook URL already exists: %s", err.(database.ErrWebhookURLAlreadyExist).URL()))
+		var webhookErr database.ErrWebhookURLAlreadyExist
+		if errors.As(err, &webhookErr) {
+			c.ErrorStatus(http.StatusUnprocessableEntity, errors.Errorf("webhook URL already exists: %s", webhookErr.URL()))
 			return
 		}
 		c.Errorf(err, "update webhook")
