@@ -228,9 +228,92 @@ func (w *Webhook) EventsArray() []string {
 	return events
 }
 
+// normalizeWebhookURL normalizes a webhook URL for comparison purposes.
+// It lowercases the scheme and host, removes trailing slashes from the path,
+// but preserves the original URL's query string and fragment.
+func normalizeWebhookURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+
+	if u.Path != "" && u.Path != "/" {
+		u.Path = strings.TrimSuffix(u.Path, "/")
+	}
+
+	return u.String()
+}
+
+type ErrWebhookURLAlreadyExist struct {
+	args errx.Args
+}
+
+func IsErrWebhookURLAlreadyExist(err error) bool {
+	return errors.As(err, &ErrWebhookURLAlreadyExist{})
+}
+
+func (err ErrWebhookURLAlreadyExist) URL() string {
+	url, ok := err.args["url"].(string)
+	if ok {
+		return url
+	}
+	return "<url not found>"
+}
+
+func (err ErrWebhookURLAlreadyExist) Error() string {
+	return fmt.Sprintf("webhook URL already exists: %v", err.args)
+}
+
+// checkDuplicateWebhookURL checks if there is already a webhook with the same
+// normalized URL in the same repo/org and of the same type.
+// If excludeID > 0, that webhook is excluded from the check (used for updates).
+func checkDuplicateWebhookURL(repoID, orgID, excludeID int64, hookType HookTaskType, rawURL string) error {
+	normalizedURL := normalizeWebhookURL(rawURL)
+
+	var webhooks []*Webhook
+	var err error
+
+	if repoID > 0 {
+		webhooks, err = GetWebhooksByRepoID(repoID)
+	} else {
+		webhooks, err = GetWebhooksByOrgID(orgID)
+	}
+	if err != nil {
+		return errors.Wrap(err, "get webhooks")
+	}
+
+	for _, w := range webhooks {
+		if w.ID == excludeID {
+			continue
+		}
+		if w.HookTaskType != hookType {
+			continue
+		}
+		if normalizeWebhookURL(w.URL) == normalizedURL {
+			return ErrWebhookURLAlreadyExist{
+				args: errx.Args{
+					"url": rawURL,
+				},
+			}
+		}
+	}
+
+	return nil
+}
+
 // CreateWebhook creates a new web hook.
+// It returns ErrWebhookURLAlreadyExist if a webhook with the same normalized URL
+// already exists for the same repo/org and hook type.
 func CreateWebhook(w *Webhook) error {
-	_, err := x.Insert(w)
+	err := checkDuplicateWebhookURL(w.RepoID, w.OrgID, 0, w.HookTaskType, w.URL)
+	if err != nil {
+		return err
+	}
+
+	_, err = x.Insert(w)
 	return err
 }
 
@@ -303,8 +386,15 @@ func GetWebhooksByRepoID(repoID int64) ([]*Webhook, error) {
 }
 
 // UpdateWebhook updates information of webhook.
+// It returns ErrWebhookURLAlreadyExist if a webhook with the same normalized URL
+// already exists for the same repo/org and hook type (excluding the webhook being updated).
 func UpdateWebhook(w *Webhook) error {
-	_, err := x.Id(w.ID).AllCols().Update(w)
+	err := checkDuplicateWebhookURL(w.RepoID, w.OrgID, w.ID, w.HookTaskType, w.URL)
+	if err != nil {
+		return err
+	}
+
+	_, err = x.Id(w.ID).AllCols().Update(w)
 	return err
 }
 
